@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pong</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { margin: 0; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef } = React;
+
+    const GAME_WIDTH = 800;
+    const GAME_HEIGHT = 500;
+    const PADDLE_WIDTH = 12;
+    const PADDLE_HEIGHT = 80;
+    const BALL_SIZE = 14;
+    const PADDLE_SPEED = 8;
+    const INITIAL_BALL_SPEED = 5;
+
+    function PongGame() {
+      const [gameState, setGameState] = useState('setup');
+      const [scores, setScores] = useState({ player1: 0, player2: 0 });
+      const [controls, setControls] = useState({
+        player1: { up: 'w', down: 's' },
+        player2: { up: 'ArrowUp', down: 'ArrowDown' }
+      });
+      const [settingKey, setSettingKey] = useState(null);
+      
+      const gameRef = useRef(null);
+      const keysPressed = useRef({});
+      const gameLoopRef = useRef(null);
+      
+      const [paddle1Y, setPaddle1Y] = useState(GAME_HEIGHT / 2 - PADDLE_HEIGHT / 2);
+      const [paddle2Y, setPaddle2Y] = useState(GAME_HEIGHT / 2 - PADDLE_HEIGHT / 2);
+      const [ball, setBall] = useState({
+        x: GAME_WIDTH / 2,
+        y: GAME_HEIGHT / 2,
+        vx: INITIAL_BALL_SPEED,
+        vy: INITIAL_BALL_SPEED * (Math.random() - 0.5)
+      });
+
+      const resetBall = useCallback((direction = 1) => {
+        setBall({
+          x: GAME_WIDTH / 2,
+          y: GAME_HEIGHT / 2,
+          vx: INITIAL_BALL_SPEED * direction,
+          vy: INITIAL_BALL_SPEED * (Math.random() - 0.5)
+        });
+      }, []);
+
+      const getKeyDisplay = (key) => {
+        const keyMap = {
+          'ArrowUp': '↑',
+          'ArrowDown': '↓',
+          'ArrowLeft': '←',
+          'ArrowRight': '→',
+          ' ': 'Space'
+        };
+        return keyMap[key] || key.toUpperCase();
+      };
+
+      const handleKeyDown = useCallback((e) => {
+        if (settingKey) {
+          e.preventDefault();
+          const { player, direction } = settingKey;
+          setControls(prev => ({
+            ...prev,
+            [player]: { ...prev[player], [direction]: e.key }
+          }));
+          setSettingKey(null);
+          return;
+        }
+
+        keysPressed.current[e.key] = true;
+        keysPressed.current[e.key.toLowerCase()] = true;
+
+        if (e.key === ' ' && gameState === 'setup') {
+          e.preventDefault();
+          setGameState('playing');
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          setGameState(prev => prev === 'playing' ? 'paused' : prev === 'paused' ? 'playing' : prev);
+        }
+      }, [settingKey, gameState]);
+
+      const handleKeyUp = useCallback((e) => {
+        keysPressed.current[e.key] = false;
+        keysPressed.current[e.key.toLowerCase()] = false;
+      }, []);
+
+      useEffect(() => {
+        window.addEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', handleKeyUp);
+        return () => {
+          window.removeEventListener('keydown', handleKeyDown);
+          window.removeEventListener('keyup', handleKeyUp);
+        };
+      }, [handleKeyDown, handleKeyUp]);
+
+      useEffect(() => {
+        if (gameState !== 'playing') {
+          if (gameLoopRef.current) {
+            cancelAnimationFrame(gameLoopRef.current);
+          }
+          return;
+        }
+
+        let paddle1 = paddle1Y;
+        let paddle2 = paddle2Y;
+        let currentBall = { ...ball };
+
+        const gameLoop = () => {
+          // Move paddle 1
+          if (keysPressed.current[controls.player1.up] || keysPressed.current[controls.player1.up.toLowerCase()]) {
+            paddle1 = Math.max(0, paddle1 - PADDLE_SPEED);
+          }
+          if (keysPressed.current[controls.player1.down] || keysPressed.current[controls.player1.down.toLowerCase()]) {
+            paddle1 = Math.min(GAME_HEIGHT - PADDLE_HEIGHT, paddle1 + PADDLE_SPEED);
+          }
+
+          // Move paddle 2
+          if (keysPressed.current[controls.player2.up]) {
+            paddle2 = Math.max(0, paddle2 - PADDLE_SPEED);
+          }
+          if (keysPressed.current[controls.player2.down]) {
+            paddle2 = Math.min(GAME_HEIGHT - PADDLE_HEIGHT, paddle2 + PADDLE_SPEED);
+          }
+
+          setPaddle1Y(paddle1);
+          setPaddle2Y(paddle2);
+
+          // Move ball
+          currentBall.x += currentBall.vx;
+          currentBall.y += currentBall.vy;
+
+          // Ball collision with top/bottom walls
+          if (currentBall.y <= 0 || currentBall.y >= GAME_HEIGHT - BALL_SIZE) {
+            currentBall.vy *= -1;
+            currentBall.y = currentBall.y <= 0 ? 0 : GAME_HEIGHT - BALL_SIZE;
+          }
+
+          // Ball collision with paddle 1 (left)
+          if (
+            currentBall.x <= PADDLE_WIDTH + 20 &&
+            currentBall.x >= 20 &&
+            currentBall.y + BALL_SIZE >= paddle1 &&
+            currentBall.y <= paddle1 + PADDLE_HEIGHT &&
+            currentBall.vx < 0
+          ) {
+            currentBall.vx *= -1.05;
+            currentBall.x = PADDLE_WIDTH + 20;
+            const hitPos = (currentBall.y + BALL_SIZE / 2 - paddle1) / PADDLE_HEIGHT;
+            currentBall.vy = (hitPos - 0.5) * 10;
+          }
+
+          // Ball collision with paddle 2 (right)
+          if (
+            currentBall.x + BALL_SIZE >= GAME_WIDTH - PADDLE_WIDTH - 20 &&
+            currentBall.x + BALL_SIZE <= GAME_WIDTH - 20 &&
+            currentBall.y + BALL_SIZE >= paddle2 &&
+            currentBall.y <= paddle2 + PADDLE_HEIGHT &&
+            currentBall.vx > 0
+          ) {
+            currentBall.vx *= -1.05;
+            currentBall.x = GAME_WIDTH - PADDLE_WIDTH - 20 - BALL_SIZE;
+            const hitPos = (currentBall.y + BALL_SIZE / 2 - paddle2) / PADDLE_HEIGHT;
+            currentBall.vy = (hitPos - 0.5) * 10;
+          }
+
+          // Scoring
+          if (currentBall.x < 0) {
+            setScores(prev => ({ ...prev, player2: prev.player2 + 1 }));
+            currentBall = {
+              x: GAME_WIDTH / 2,
+              y: GAME_HEIGHT / 2,
+              vx: -INITIAL_BALL_SPEED,
+              vy: INITIAL_BALL_SPEED * (Math.random() - 0.5)
+            };
+          } else if (currentBall.x > GAME_WIDTH) {
+            setScores(prev => ({ ...prev, player1: prev.player1 + 1 }));
+            currentBall = {
+              x: GAME_WIDTH / 2,
+              y: GAME_HEIGHT / 2,
+              vx: INITIAL_BALL_SPEED,
+              vy: INITIAL_BALL_SPEED * (Math.random() - 0.5)
+            };
+          }
+
+          // Cap ball speed
+          const maxSpeed = 15;
+          if (Math.abs(currentBall.vx) > maxSpeed) {
+            currentBall.vx = maxSpeed * Math.sign(currentBall.vx);
+          }
+
+          setBall({ ...currentBall });
+          gameLoopRef.current = requestAnimationFrame(gameLoop);
+        };
+
+        gameLoopRef.current = requestAnimationFrame(gameLoop);
+
+        return () => {
+          if (gameLoopRef.current) {
+            cancelAnimationFrame(gameLoopRef.current);
+          }
+        };
+      }, [gameState, controls]);
+
+      const startNewGame = () => {
+        setScores({ player1: 0, player2: 0 });
+        setPaddle1Y(GAME_HEIGHT / 2 - PADDLE_HEIGHT / 2);
+        setPaddle2Y(GAME_HEIGHT / 2 - PADDLE_HEIGHT / 2);
+        resetBall(Math.random() > 0.5 ? 1 : -1);
+        setGameState('playing');
+      };
+
+      return (
+        <div className="flex flex-col items-center justify-center min-h-screen bg-gray-900 p-4">
+          <h1 className="text-4xl font-bold text-white mb-4">PONG</h1>
+          
+          {/* Score Display */}
+          <div className="flex justify-center gap-20 mb-4 text-white">
+            <div className="text-center">
+              <div className="text-sm text-blue-400">Player 1</div>
+              <div className="text-5xl font-mono">{scores.player1}</div>
+            </div>
+            <div className="text-center">
+              <div className="text-sm text-red-400">Player 2</div>
+              <div className="text-5xl font-mono">{scores.player2}</div>
+            </div>
+          </div>
+
+          {/* Game Area */}
+          <div
+            ref={gameRef}
+            className="relative bg-gray-800 border-4 border-gray-600 rounded-lg overflow-hidden"
+            style={{ width: GAME_WIDTH, height: GAME_HEIGHT }}
+            tabIndex={0}
+          >
+            {/* Center Line */}
+            <div className="absolute left-1/2 top-0 bottom-0 w-1 border-l-4 border-dashed border-gray-600" />
+
+            {/* Paddle 1 */}
+            <div
+              className="absolute bg-blue-500 rounded-sm shadow-lg shadow-blue-500/50"
+              style={{
+                left: 20,
+                top: paddle1Y,
+                width: PADDLE_WIDTH,
+                height: PADDLE_HEIGHT
+              }}
+            />
+
+            {/* Paddle 2 */}
+            <div
+              className="absolute bg-red-500 rounded-sm shadow-lg shadow-red-500/50"
+              style={{
+                right: 20,
+                top: paddle2Y,
+                width: PADDLE_WIDTH,
+                height: PADDLE_HEIGHT
+              }}
+            />
+
+            {/* Ball */}
+            <div
+              className="absolute bg-white rounded-full shadow-lg shadow-white/50"
+              style={{
+                left: ball.x,
+                top: ball.y,
+                width: BALL_SIZE,
+                height: BALL_SIZE
+              }}
+            />
+
+            {/* Overlay for setup/paused */}
+            {gameState !== 'playing' && (
+              <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center">
+                {gameState === 'setup' && (
+                  <>
+                    <div className="text-white text-2xl mb-6">Configure Controls</div>
+                    <div className="flex gap-12 mb-8">
+                      {/* Player 1 Controls */}
+                      <div className="text-center">
+                        <div className="text-blue-400 font-bold mb-3">Player 1</div>
+                        <div className="space-y-2">
+                          <button
+                            onClick={() => setSettingKey({ player: 'player1', direction: 'up' })}
+                            className={`block w-32 px-3 py-2 rounded ${
+                              settingKey?.player === 'player1' && settingKey?.direction === 'up'
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-gray-700 text-white hover:bg-gray-600'
+                            }`}
+                          >
+                            Up: {getKeyDisplay(controls.player1.up)}
+                          </button>
+                          <button
+                            onClick={() => setSettingKey({ player: 'player1', direction: 'down' })}
+                            className={`block w-32 px-3 py-2 rounded ${
+                              settingKey?.player === 'player1' && settingKey?.direction === 'down'
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-gray-700 text-white hover:bg-gray-600'
+                            }`}
+                          >
+                            Down: {getKeyDisplay(controls.player1.down)}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Player 2 Controls */}
+                      <div className="text-center">
+                        <div className="text-red-400 font-bold mb-3">Player 2</div>
+                        <div className="space-y-2">
+                          <button
+                            onClick={() => setSettingKey({ player: 'player2', direction: 'up' })}
+                            className={`block w-32 px-3 py-2 rounded ${
+                              settingKey?.player === 'player2' && settingKey?.direction === 'up'
+                                ? 'bg-red-600 text-white'
+                                : 'bg-gray-700 text-white hover:bg-gray-600'
+                            }`}
+                          >
+                            Up: {getKeyDisplay(controls.player2.up)}
+                          </button>
+                          <button
+                            onClick={() => setSettingKey({ player: 'player2', direction: 'down' })}
+                            className={`block w-32 px-3 py-2 rounded ${
+                              settingKey?.player === 'player2' && settingKey?.direction === 'down'
+                                ? 'bg-red-600 text-white'
+                                : 'bg-gray-700 text-white hover:bg-gray-600'
+                            }`}
+                          >
+                            Down: {getKeyDisplay(controls.player2.down)}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    {settingKey && (
+                      <div className="text-yellow-400 mb-4">Press any key to set control...</div>
+                    )}
+                    <button
+                      onClick={startNewGame}
+                      className="px-8 py-3 bg-green-600 hover:bg-green-500 text-white text-xl font-bold rounded-lg transition-colors"
+                    >
+                      Start Game
+                    </button>
+                    <div className="text-gray-400 mt-4 text-sm">or press SPACE to start</div>
+                  </>
+                )}
+                {gameState === 'paused' && (
+                  <>
+                    <div className="text-white text-3xl mb-6">PAUSED</div>
+                    <div className="flex gap-4">
+                      <button
+                        onClick={() => setGameState('playing')}
+                        className="px-6 py-2 bg-green-600 hover:bg-green-500 text-white font-bold rounded-lg"
+                      >
+                        Resume
+                      </button>
+                      <button
+                        onClick={() => setGameState('setup')}
+                        className="px-6 py-2 bg-gray-600 hover:bg-gray-500 text-white font-bold rounded-lg"
+                      >
+                        Settings
+                      </button>
+                      <button
+                        onClick={startNewGame}
+                        className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg"
+                      >
+                        New Game
+                      </button>
+                    </div>
+                    <div className="text-gray-400 mt-4 text-sm">Press ESC to resume</div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Instructions */}
+          <div className="mt-4 text-gray-400 text-center">
+            <div>Press <span className="text-white font-mono px-2 py-1 bg-gray-700 rounded">ESC</span> to pause</div>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<PongGame />);
+  </script>
+</body>
+</html>
